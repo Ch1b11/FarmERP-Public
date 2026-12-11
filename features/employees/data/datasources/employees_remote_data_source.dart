@@ -10,6 +10,7 @@ abstract class IEmployeesRemoteDataSource {
     int pageSize = 50,
     String? search,
     int? departmentId,
+    bool includeInactive = true,
   });
   Future<EmployeeModel> getEmployeeById(String id);
   Future<EmployeeModel> createEmployee(EmployeeModel employee);
@@ -30,11 +31,13 @@ class EmployeesRemoteDataSourceImpl implements IEmployeesRemoteDataSource {
     int pageSize = 50,
     String? search,
     int? departmentId,
+    bool includeInactive = true,
   }) async {
     try {
       final params = <String, dynamic>{
         'page': page,
         'pageSize': pageSize,
+        if (includeInactive) 'includeInactive': true,
         if (search != null && search.isNotEmpty) 'search': search,
         'departmentId': ?departmentId,
       };

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/cache/sync_cache_provider.dart';
 import '../../../../core/utils/sort_utils.dart';
 import '../../domain/entities/department.dart';
 import '../../domain/entities/employee.dart';
@@ -13,6 +14,7 @@ import '../../domain/usecases/get_active_work_period_usecase.dart';
 import '../../domain/usecases/get_cached_employees_usecase.dart';
 import '../../domain/usecases/get_departments_usecase.dart';
 import '../../domain/usecases/get_employees_usecase.dart';
+import '../../domain/usecases/reactivate_employee_usecase.dart';
 import '../../domain/usecases/update_employee_usecase.dart';
 import 'employees_event.dart';
 import 'employees_state.dart';
@@ -24,6 +26,7 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
   final UpdateEmployeeUseCase updateEmployeeUseCase;
   final DeleteEmployeeUseCase deleteEmployeeUseCase;
   final DeactivateEmployeeUseCase deactivateEmployeeUseCase;
+  final ReactivateEmployeeUseCase? reactivateEmployeeUseCase;
   final GetDepartmentsUseCase getDepartmentsUseCase;
   final GetActiveWorkPeriodUseCase? getActiveWorkPeriodUseCase;
 
@@ -36,16 +39,19 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
     required this.updateEmployeeUseCase,
     required this.deleteEmployeeUseCase,
     required this.deactivateEmployeeUseCase,
+    this.reactivateEmployeeUseCase,
     required this.getDepartmentsUseCase,
     this.getActiveWorkPeriodUseCase,
-  }) : super(const EmployeesInitial()) {
+  }) : super(_resolveInitialState(getEmployeesUseCase, getDepartmentsUseCase)) {
     on<EmployeesFetchRequested>(_onFetchRequested);
     on<EmployeesSearchChanged>(_onSearchChanged);
     on<EmployeeDepartmentFilterChanged>(_onDepartmentFilterChanged);
+    on<EmployeeStatusFilterChanged>(_onStatusFilterChanged);
     on<EmployeeCreateRequested>(_onCreateRequested);
     on<EmployeeUpdateRequested>(_onUpdateRequested);
     on<EmployeeDeleteRequested>(_onDeleteRequested);
     on<EmployeeDeactivateRequested>(_onDeactivateRequested);
+    on<EmployeeReactivateRequested>(_onReactivateRequested);
     on<EmployeesCacheUpdated>(_onCacheUpdated);
     on<EmployeesDepartmentsLoadRequested>(_onDepartmentsLoadRequested);
 
@@ -62,18 +68,24 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
     return super.close();
   }
 
-  List<Employee> _sort(List<Employee> list) {
+  static List<Employee> _sortList(List<Employee> list) {
     final copy = List<Employee>.from(list);
     copy.sort((a, b) => SortUtils.compareIds(a.id, b.id));
     return copy;
   }
 
-  List<Employee> _filter(
+  static List<Employee> _filterList(
     List<Employee> all,
     String query,
     String? departmentId,
+    EmployeeStatusFilter statusFilter,
   ) {
     var result = all;
+    if (statusFilter == EmployeeStatusFilter.active) {
+      result = result.where((e) => e.isActive).toList();
+    } else if (statusFilter == EmployeeStatusFilter.inactive) {
+      result = result.where((e) => !e.isActive).toList();
+    }
     if (departmentId != null) {
       result = result.where((e) => e.departmentId == departmentId).toList();
     }
@@ -88,7 +100,7 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
     return result;
   }
 
-  List<Employee> _enrichEmployees(
+  static List<Employee> _enrichEmployeesList(
     List<Employee> employees,
     List<Department> departments,
   ) {
@@ -111,16 +123,62 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
     }).toList();
   }
 
+  static EmployeesState _resolveInitialState(
+    GetEmployeesUseCase getEmployeesUseCase,
+    GetDepartmentsUseCase getDepartmentsUseCase,
+  ) {
+    try {
+      final snapshot = readSyncCachedRepo<Employee>(
+        getEmployeesUseCase.repository,
+      );
+      if (snapshot != null && snapshot.hasSeedableCache) {
+        final departments =
+            readSyncCachedRepo<Department>(getDepartmentsUseCase.repository)
+                ?.items ??
+            <Department>[];
+        final enriched = _enrichEmployeesList(snapshot.items, departments);
+        final sorted = _sortList(enriched);
+        return EmployeesLoaded(
+          allEmployees: sorted,
+          filteredEmployees: _filterList(
+            sorted,
+            '',
+            null,
+            EmployeeStatusFilter.active,
+          ),
+          statusFilter: EmployeeStatusFilter.active,
+          departments: departments,
+        );
+      }
+    } catch (_) {}
+    return const EmployeesInitial();
+  }
+
+  List<Employee> _sort(List<Employee> list) => _sortList(list);
+
+  List<Employee> _filter(
+    List<Employee> all,
+    String query,
+    String? departmentId,
+    EmployeeStatusFilter statusFilter,
+  ) => _filterList(all, query, departmentId, statusFilter);
+
+  List<Employee> _enrichEmployees(
+    List<Employee> employees,
+    List<Department> departments,
+  ) => _enrichEmployeesList(employees, departments);
+
   Future<void> _onCacheUpdated(
     EmployeesCacheUpdated event,
     Emitter<EmployeesState> emit,
   ) async {
-    if (state is EmployeesLoaded) {
-      final current = state as EmployeesLoaded;
-      final cacheResult = getCachedEmployeesUseCase != null
-          ? await getCachedEmployeesUseCase!()
-          : await getEmployeesUseCase.getCachedEmployees();
-      cacheResult.fold((_) {}, (cached) {
+    final cacheResult = getCachedEmployeesUseCase != null
+        ? await getCachedEmployeesUseCase!()
+        : await getEmployeesUseCase.getCachedEmployees();
+
+    cacheResult.fold((_) {}, (cached) {
+      if (state is EmployeesLoaded) {
+        final current = state as EmployeesLoaded;
         final enriched = _enrichEmployees(cached, current.departments);
         final sorted = _sort(enriched);
         emit(
@@ -130,11 +188,28 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
               sorted,
               current.searchQuery,
               current.departmentFilter,
+              current.statusFilter,
             ),
           ),
         );
-      });
-    }
+      } else if (cached.isNotEmpty) {
+        final enriched = _enrichEmployees(cached, const []);
+        final sorted = _sort(enriched);
+        emit(
+          EmployeesLoaded(
+            allEmployees: sorted,
+            filteredEmployees: _filter(
+              sorted,
+              '',
+              null,
+              EmployeeStatusFilter.active,
+            ),
+            statusFilter: EmployeeStatusFilter.active,
+            departments: const [],
+          ),
+        );
+      }
+    });
   }
 
   Future<void> _onFetchRequested(
@@ -147,6 +222,9 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
     final currentDeptFilter = state is EmployeesLoaded
         ? (state as EmployeesLoaded).departmentFilter
         : null;
+    final currentStatusFilter = state is EmployeesLoaded
+        ? (state as EmployeesLoaded).statusFilter
+        : EmployeeStatusFilter.active;
     final currentDepts = state is EmployeesLoaded
         ? (state as EmployeesLoaded).departments
         : <Department>[];
@@ -165,9 +243,15 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
       emit(
         EmployeesLoaded(
           allEmployees: cached,
-          filteredEmployees: _filter(cached, currentQuery, currentDeptFilter),
+          filteredEmployees: _filter(
+            cached,
+            currentQuery,
+            currentDeptFilter,
+            currentStatusFilter,
+          ),
           searchQuery: currentQuery,
           departmentFilter: currentDeptFilter,
+          statusFilter: currentStatusFilter,
           departments: currentDepts,
           isActionInProgress: false,
         ),
@@ -194,12 +278,21 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
           final activeDept = state is EmployeesLoaded
               ? (state as EmployeesLoaded).departmentFilter
               : currentDeptFilter;
+          final activeStatus = state is EmployeesLoaded
+              ? (state as EmployeesLoaded).statusFilter
+              : currentStatusFilter;
           emit(
             EmployeesLoaded(
               allEmployees: sorted,
-              filteredEmployees: _filter(sorted, activeQuery, activeDept),
+              filteredEmployees: _filter(
+                sorted,
+                activeQuery,
+                activeDept,
+                activeStatus,
+              ),
               searchQuery: activeQuery,
               departmentFilter: activeDept,
+              statusFilter: activeStatus,
               departments: activeDepts,
               isActionInProgress: false,
             ),
@@ -245,6 +338,7 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
             current.allEmployees,
             event.query,
             current.departmentFilter,
+            current.statusFilter,
           ),
         ),
       );
@@ -265,11 +359,33 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
             current.allEmployees,
             current.searchQuery,
             newFilter,
+            current.statusFilter,
           ),
           searchQuery: current.searchQuery,
           departmentFilter: newFilter,
+          statusFilter: current.statusFilter,
           departments: current.departments,
           isActionInProgress: false,
+        ),
+      );
+    }
+  }
+
+  void _onStatusFilterChanged(
+    EmployeeStatusFilterChanged event,
+    Emitter<EmployeesState> emit,
+  ) {
+    if (state is EmployeesLoaded) {
+      final current = state as EmployeesLoaded;
+      emit(
+        current.copyWith(
+          statusFilter: event.statusFilter,
+          filteredEmployees: _filter(
+            current.allEmployees,
+            current.searchQuery,
+            current.departmentFilter,
+            event.statusFilter,
+          ),
         ),
       );
     }
@@ -310,9 +426,11 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
               updatedAll,
               current.searchQuery,
               current.departmentFilter,
+              current.statusFilter,
             ),
             searchQuery: current.searchQuery,
             departmentFilter: current.departmentFilter,
+            statusFilter: current.statusFilter,
             departments: current.departments,
             actionMessage: 'employeeCreated',
             isActionInProgress: false,
@@ -362,9 +480,11 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
               updatedAll,
               current.searchQuery,
               current.departmentFilter,
+              current.statusFilter,
             ),
             searchQuery: current.searchQuery,
             departmentFilter: current.departmentFilter,
+            statusFilter: current.statusFilter,
             departments: current.departments,
             actionMessage: 'employeeUpdated',
             isActionInProgress: false,
@@ -402,9 +522,11 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
                 updatedAll,
                 current.searchQuery,
                 current.departmentFilter,
+                current.statusFilter,
               ),
               searchQuery: current.searchQuery,
               departmentFilter: current.departmentFilter,
+              statusFilter: current.statusFilter,
               departments: current.departments,
               actionMessage: 'employeeDeleted',
               isActionInProgress: false,
@@ -448,7 +570,11 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
         ),
         (_) {
           final updatedAll = current.allEmployees
-              .where((e) => e.id != event.id)
+              .map(
+                (e) => e.id == event.id
+                    ? e.copyWith(isActive: false, isSynced: false)
+                    : e,
+              )
               .toList();
           emit(
             EmployeesLoaded(
@@ -457,11 +583,68 @@ class EmployeesBloc extends Bloc<EmployeesEvent, EmployeesState> {
                 updatedAll,
                 current.searchQuery,
                 current.departmentFilter,
+                current.statusFilter,
               ),
               searchQuery: current.searchQuery,
               departmentFilter: current.departmentFilter,
+              statusFilter: current.statusFilter,
               departments: current.departments,
               actionMessage: 'employeeDeactivated',
+              isActionInProgress: false,
+            ),
+          );
+        },
+      );
+    } catch (e) {
+      emit(
+        current.copyWith(
+          actionMessage: e.toString(),
+          isActionInProgress: false,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onReactivateRequested(
+    EmployeeReactivateRequested event,
+    Emitter<EmployeesState> emit,
+  ) async {
+    if (state is! EmployeesLoaded) return;
+    final current = state as EmployeesLoaded;
+    final useCase = reactivateEmployeeUseCase;
+    if (useCase == null) return;
+
+    emit(current.copyWith(isActionInProgress: true));
+
+    try {
+      final result = await useCase(event.id);
+      result.fold(
+        (failure) => emit(
+          current.copyWith(
+            actionMessage: failure.message,
+            isActionInProgress: false,
+          ),
+        ),
+        (reactivated) {
+          final updatedAll = _sort(
+            current.allEmployees
+                .map((e) => e.id == event.id ? reactivated : e)
+                .toList(),
+          );
+          emit(
+            EmployeesLoaded(
+              allEmployees: updatedAll,
+              filteredEmployees: _filter(
+                updatedAll,
+                current.searchQuery,
+                current.departmentFilter,
+                current.statusFilter,
+              ),
+              searchQuery: current.searchQuery,
+              departmentFilter: current.departmentFilter,
+              statusFilter: current.statusFilter,
+              departments: current.departments,
+              actionMessage: 'employeeReactivated',
               isActionInProgress: false,
             ),
           );

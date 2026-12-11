@@ -3,6 +3,8 @@ import 'package:equatable/equatable.dart';
 import '../../domain/entities/department.dart';
 import '../../domain/entities/employee.dart';
 
+enum EmployeeStatusFilter { active, inactive, all }
+
 abstract class EmployeesState extends Equatable {
   const EmployeesState();
   @override
@@ -22,6 +24,7 @@ class EmployeesLoaded extends EmployeesState {
   final List<Employee> filteredEmployees;
   final String searchQuery;
   final String? departmentFilter;
+  final EmployeeStatusFilter statusFilter;
   final List<Department> departments;
   final String? actionMessage;
   final bool isActionInProgress;
@@ -31,6 +34,7 @@ class EmployeesLoaded extends EmployeesState {
     required this.filteredEmployees,
     this.searchQuery = '',
     this.departmentFilter,
+    this.statusFilter = EmployeeStatusFilter.active,
     this.departments = const [],
     this.actionMessage,
     this.isActionInProgress = false,
@@ -42,6 +46,7 @@ class EmployeesLoaded extends EmployeesState {
     String? searchQuery,
     String? departmentFilter,
     bool clearDepartmentFilter = false,
+    EmployeeStatusFilter? statusFilter,
     List<Department>? departments,
     String? actionMessage,
     bool? isActionInProgress,
@@ -53,6 +58,7 @@ class EmployeesLoaded extends EmployeesState {
       departmentFilter: clearDepartmentFilter
           ? null
           : departmentFilter ?? this.departmentFilter,
+      statusFilter: statusFilter ?? this.statusFilter,
       departments: departments ?? this.departments,
       actionMessage: actionMessage,
       isActionInProgress: isActionInProgress ?? this.isActionInProgress,
@@ -65,6 +71,7 @@ class EmployeesLoaded extends EmployeesState {
     filteredEmployees,
     searchQuery,
     departmentFilter,
+    statusFilter,
     departments,
     actionMessage,
     isActionInProgress,

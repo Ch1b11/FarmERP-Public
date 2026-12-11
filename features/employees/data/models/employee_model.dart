@@ -15,12 +15,25 @@ class EmployeeModel extends Employee {
     super.dailyWage,
     super.isActive = true,
     super.isSynced = true,
+    super.version,
   });
 
   static String? _sanitizeNullable(dynamic value) {
     if (value == null) return null;
     final str = value.toString().trim();
     return str.isEmpty ? null : str;
+  }
+
+  static bool _parseBool(dynamic value, {bool fallback = true}) {
+    if (value == null) return fallback;
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      if (lower == 'true' || lower == '1' || lower == 'active') return true;
+      if (lower == 'false' || lower == '0' || lower == 'inactive') return false;
+    }
+    return fallback;
   }
 
   factory EmployeeModel.fromJson(Map<String, dynamic> json) {
@@ -70,8 +83,9 @@ class EmployeeModel extends Employee {
         json['departmentName'] ?? json['DepartmentName'],
       ),
       dailyWage: wage,
-      isActive: rawIsActive is bool ? rawIsActive : true,
+      isActive: _parseBool(rawIsActive, fallback: true),
       isSynced: json['isSynced'] as bool? ?? true,
+      version: _sanitizeNullable(json['version'] ?? json['Version']),
     );
   }
 
@@ -90,6 +104,7 @@ class EmployeeModel extends Employee {
     double? dailyWage,
     bool? isActive,
     bool? isSynced,
+    String? version,
   }) {
     return EmployeeModel(
       id: id ?? this.id,
@@ -105,6 +120,7 @@ class EmployeeModel extends Employee {
       dailyWage: dailyWage ?? this.dailyWage,
       isActive: isActive ?? this.isActive,
       isSynced: isSynced ?? this.isSynced,
+      version: version ?? this.version,
     );
   }
 
@@ -144,6 +160,9 @@ class EmployeeModel extends Employee {
 
     if (forUpdate) {
       map['isActive'] = isActive;
+      if (version != null && version!.isNotEmpty) {
+        map['version'] = version;
+      }
     }
 
     return map;
@@ -165,6 +184,7 @@ class EmployeeModel extends Employee {
       'dailyWage': dailyWage,
       'isActive': isActive,
       'isSynced': isSynced,
+      'version': version,
     };
   }
 
@@ -195,8 +215,9 @@ class EmployeeModel extends Employee {
       departmentId: deptId,
       departmentName: _sanitizeNullable(json['departmentName']),
       dailyWage: wage,
-      isActive: rawIsActive is bool ? rawIsActive : true,
+      isActive: _parseBool(rawIsActive, fallback: true),
       isSynced: json['isSynced'] as bool? ?? true,
+      version: _sanitizeNullable(json['version'] ?? json['Version']),
     );
   }
 
@@ -215,6 +236,7 @@ class EmployeeModel extends Employee {
       dailyWage: e.dailyWage,
       isActive: e.isActive,
       isSynced: e.isSynced,
+      version: e.version,
     );
   }
 }

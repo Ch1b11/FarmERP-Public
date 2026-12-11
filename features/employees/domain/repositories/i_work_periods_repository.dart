@@ -1,7 +1,10 @@
 import 'package:dartz/dartz.dart';
 
 import '../../../../core/errors/failures.dart';
+import '../entities/work_bonus.dart';
 import '../entities/work_period.dart';
+import '../entities/work_period_settlement.dart';
+import '../entities/work_withdrawal.dart';
 
 abstract class IWorkPeriodsRepository {
   Future<Either<Failure, WorkPeriod?>> getActiveWorkPeriod(String employeeId);
@@ -51,4 +54,49 @@ abstract class IWorkPeriodsRepository {
   Stream<List<WorkPeriod>> watchWorkPeriodHistory(String employeeId);
 
   Stream<WorkPeriod?> watchActiveWorkPeriod(String employeeId);
+
+  Future<Either<Failure, List<WorkWithdrawal>>> getWithdrawals(String periodId);
+
+  Future<Either<Failure, List<WorkWithdrawal>>> getCachedWithdrawals(
+    String periodId,
+  );
+
+  Future<Either<Failure, WorkWithdrawal>> updateWithdrawal({
+    required String withdrawalId,
+    required String periodId,
+    required DateTime date,
+    required double amount,
+    required int financialAccountId,
+    String? notes,
+  });
+
+  Future<Either<Failure, void>> deleteWithdrawal({
+    required String withdrawalId,
+    required String periodId,
+  });
+
+  Future<Either<Failure, List<WorkBonus>>> getBonuses(String periodId);
+
+  Future<Either<Failure, List<WorkBonus>>> getCachedBonuses(String periodId);
+
+  Future<Either<Failure, WorkBonus>> updateBonus({
+    required String bonusId,
+    required String periodId,
+    required DateTime date,
+    required double amount,
+    String? notes,
+  });
+
+  Future<Either<Failure, void>> deleteBonus({
+    required String bonusId,
+    required String periodId,
+  });
+
+  Future<Either<Failure, WorkPeriodSettlement?>> getSettlementDetails(
+    String periodId,
+  );
+
+  Stream<List<WorkWithdrawal>> watchWithdrawals(String periodId);
+
+  Stream<List<WorkBonus>> watchBonuses(String periodId);
 }

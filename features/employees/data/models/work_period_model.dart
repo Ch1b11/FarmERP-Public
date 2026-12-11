@@ -17,6 +17,18 @@ class WorkPeriodModel extends WorkPeriod {
     super.isSynced = true,
   });
 
+  static bool _parseBool(dynamic value, {bool fallback = false}) {
+    if (value == null) return fallback;
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      if (lower == 'true' || lower == '1' || lower == 'active') return true;
+      if (lower == 'false' || lower == '0' || lower == 'inactive') return false;
+    }
+    return fallback;
+  }
+
   factory WorkPeriodModel.fromJson(Map<String, dynamic> json) {
     final rawId =
         json['workPeriodId'] ??
@@ -69,7 +81,7 @@ class WorkPeriodModel extends WorkPeriod {
       totalWorkedDays: totalWorkedDays?.toDouble(),
       totalSalary: totalSalary?.toDouble(),
       finalSalary: finalSalary?.toDouble(),
-      isSynced: json['isSynced'] as bool? ?? true,
+      isSynced: _parseBool(json['isSynced'], fallback: true),
     );
   }
 
@@ -127,7 +139,7 @@ class WorkPeriodModel extends WorkPeriod {
       totalWorkedDays: (json['totalWorkedDays'] as num?)?.toDouble(),
       totalSalary: (json['totalSalary'] as num?)?.toDouble(),
       finalSalary: (json['finalSalary'] as num?)?.toDouble(),
-      isSynced: json['isSynced'] as bool? ?? true,
+      isSynced: _parseBool(json['isSynced'], fallback: true),
     );
   }
 

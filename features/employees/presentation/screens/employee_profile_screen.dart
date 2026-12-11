@@ -1,18 +1,26 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/constants/constants.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/layout_manager/adaptive_layout_manager.dart';
 import '../../../../core/utils/snackbar_utils.dart';
 import '../../../../core/widgets/app_action_button.dart';
 import '../../../../core/widgets/app_content_card.dart';
+import '../../../../core/widgets/app_dropdown_field.dart';
 import '../../../../core/widgets/app_status_badge.dart';
+import '../../../../core/widgets/app_sync_status_badge.dart';
 import '../../../../core/widgets/skeleton_loader.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/entities/employee.dart';
+import '../../domain/entities/work_bonus.dart';
 import '../../domain/entities/work_period.dart';
+import '../../domain/entities/work_period_settlement.dart';
+import '../../domain/entities/work_withdrawal.dart';
 import '../../domain/utils/work_period_calculator.dart';
 import '../bloc/employee_profile_bloc.dart';
 import '../bloc/employee_profile_event.dart';
@@ -106,6 +114,34 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
     );
   }
 
+  void _handleReactivate(BuildContext context, EmployeeProfileLoaded state) {
+    final l10n = AppLocalizations.of(context)!;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.reactivateEmployee),
+        content: Text(
+          '${l10n.reactivateEmployeePrompt}\n\n(${state.employee.fullName})',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              context.read<EmployeeProfileBloc>().add(
+                const ProfileReactivateRequested(),
+              );
+            },
+            child: Text(l10n.reactivate),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -116,6 +152,7 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
         if (state is EmployeeProfileLoaded) {
           if (state.isDeleted) {
             SnackBarUtils.showSuccess(context, l10n.employeeDeleted);
+            FocusManager.instance.primaryFocus?.unfocus();
             if (context.canPop()) {
               context.pop();
             } else {
@@ -150,10 +187,16 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
 
         if (state is EmployeeProfileError) {
           return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                24.0,
+                24.0,
+                24.0,
+                AppLayout.bottomSafeClearance(context),
+              ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.error_outline_rounded,
@@ -215,14 +258,25 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
   Widget _buildMobileLayout(BuildContext context, EmployeeProfileLoaded state) {
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16.0),
+      padding: EdgeInsets.fromLTRB(
+        16.0,
+        16.0,
+        16.0,
+        AppLayout.bottomSafeClearance(context),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeaderCard(context, state),
           const SizedBox(height: 16),
           if (state.activePeriod != null)
-            _buildActivePeriodCard(context, state.employee, state.activePeriod!)
+            _buildActivePeriodCard(
+              context,
+              state.employee,
+              state.activePeriod!,
+              withdrawals: state.activeWithdrawals,
+              bonuses: state.activeBonuses,
+            )
           else
             _buildInactivePeriodCard(context, state),
           const SizedBox(height: 16),
@@ -235,7 +289,12 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
   Widget _buildTabletLayout(BuildContext context, EmployeeProfileLoaded state) {
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(24.0),
+      padding: EdgeInsets.fromLTRB(
+        24.0,
+        24.0,
+        24.0,
+        AppLayout.bottomSafeClearance(context),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -251,6 +310,8 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
                         context,
                         state.employee,
                         state.activePeriod!,
+                        withdrawals: state.activeWithdrawals,
+                        bonuses: state.activeBonuses,
                       )
                     : _buildInactivePeriodCard(context, state),
               ),
@@ -269,7 +330,12 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
   ) {
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(32.0),
+      padding: EdgeInsets.fromLTRB(
+        32.0,
+        32.0,
+        32.0,
+        AppLayout.bottomSafeClearance(context),
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1000),
@@ -288,6 +354,8 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
                             context,
                             state.employee,
                             state.activePeriod!,
+                            withdrawals: state.activeWithdrawals,
+                            bonuses: state.activeBonuses,
                           )
                         : _buildInactivePeriodCard(context, state),
                   ),
@@ -364,22 +432,36 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
               ),
               const SizedBox(width: 8),
               AppStatusBadge(
-                label: isActive ? l10n.activeStatus : l10n.inactiveStatus,
-                icon: isActive
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.pause_circle_outline_rounded,
-                color: accentColor,
+                label: !employee.isActive
+                    ? l10n.inactiveStatus
+                    : (isActive ? l10n.activeStatus : l10n.inactiveStatus),
+                icon: !employee.isActive
+                    ? Icons.person_off_outlined
+                    : (isActive
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.pause_circle_outline_rounded),
+                color: !employee.isActive ? Colors.amber.shade700 : accentColor,
                 fontSize: 11,
               ),
               const SizedBox(width: 4),
-              IconButton(
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: theme.colorScheme.error,
+              if (!employee.isActive)
+                IconButton(
+                  icon: Icon(
+                    Icons.restore_rounded,
+                    color: theme.colorScheme.primary,
+                  ),
+                  tooltip: l10n.reactivateEmployee,
+                  onPressed: () => _handleReactivate(context, state),
+                )
+              else
+                IconButton(
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: theme.colorScheme.error,
+                  ),
+                  tooltip: l10n.deleteEmployee,
+                  onPressed: () => _handleDelete(context, state),
                 ),
-                tooltip: l10n.deleteEmployee,
-                onPressed: () => _handleDelete(context, state),
-              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -468,8 +550,10 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
   Widget _buildActivePeriodCard(
     BuildContext context,
     Employee employee,
-    WorkPeriod period,
-  ) {
+    WorkPeriod period, {
+    List<WorkWithdrawal> withdrawals = const [],
+    List<WorkBonus> bonuses = const [],
+  }) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final dateStr = DateFormat('yyyy-MM-dd').format(period.arrivalDate);
@@ -541,15 +625,7 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
               ),
               Row(
                 children: [
-                  AppStatusBadge(
-                    label: period.isSynced ? l10n.synced : l10n.pendingSync,
-                    icon: period.isSynced
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.cloud_upload_outlined,
-                    color: period.isSynced
-                        ? theme.colorScheme.primary
-                        : Colors.amber.shade700,
-                  ),
+                  AppSyncStatusBadge(isSynced: period.isSynced),
                   if (!period.isSynced) ...[
                     const SizedBox(width: 4),
                     IconButton(
@@ -787,6 +863,373 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
               }
             },
           ),
+          if (withdrawals.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Text(
+              l10n.withdrawals,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...withdrawals.map(
+              (w) => _buildWithdrawalRow(context, w, period.id),
+            ),
+          ],
+          if (bonuses.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Text(
+              l10n.bonuses,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...bonuses.map((b) => _buildBonusRow(context, b, period.id)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWithdrawalRow(
+    BuildContext context,
+    WorkWithdrawal w,
+    String periodId,
+  ) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final dateStr = DateFormat('yyyy-MM-dd').format(w.date);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '-${w.amount.toStringAsFixed(2)} EGP • $dateStr',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.red.shade700,
+                  ),
+                ),
+                if ((w.financialAccountName ?? '').isNotEmpty ||
+                    (w.notes ?? '').isNotEmpty)
+                  Text(
+                    [
+                      if ((w.financialAccountName ?? '').isNotEmpty)
+                        w.financialAccountName!,
+                      if ((w.notes ?? '').isNotEmpty) w.notes!,
+                    ].join(' • '),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          if (!w.isSynced) ...[
+            const AppSyncStatusBadge(isSynced: false),
+            const SizedBox(width: 4),
+          ],
+          IconButton(
+            tooltip: l10n.editWithdrawal,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => AddFinancialRecordSheet.show(
+              context,
+              type: FinancialRecordType.withdrawal,
+              periodId: periodId,
+              existingWithdrawal: w,
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.deleteWithdrawal,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+              color: theme.colorScheme.error,
+            ),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _confirmDeleteWithdrawal(context, w, periodId),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBonusRow(BuildContext context, WorkBonus b, String periodId) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final dateStr = DateFormat('yyyy-MM-dd').format(b.date);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '+${b.amount.toStringAsFixed(2)} EGP • $dateStr',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.green.shade700,
+                  ),
+                ),
+                if ((b.notes ?? '').isNotEmpty)
+                  Text(
+                    b.notes!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          if (!b.isSynced) ...[
+            const AppSyncStatusBadge(isSynced: false),
+            const SizedBox(width: 4),
+          ],
+          IconButton(
+            tooltip: l10n.editBonus,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => AddFinancialRecordSheet.show(
+              context,
+              type: FinancialRecordType.bonus,
+              periodId: periodId,
+              existingBonus: b,
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.deleteBonus,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+              color: theme.colorScheme.error,
+            ),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _confirmDeleteBonus(context, b, periodId),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteWithdrawal(
+    BuildContext context,
+    WorkWithdrawal w,
+    String periodId,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(l10n.deleteWithdrawal),
+        content: Text(
+          l10n.deleteWithdrawalConfirm(w.amount.toStringAsFixed(2)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      context.read<EmployeeProfileBloc>().add(
+        DeleteWithdrawalRequested(withdrawalId: w.id, periodId: periodId),
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteBonus(
+    BuildContext context,
+    WorkBonus b,
+    String periodId,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(l10n.deleteBonus),
+        content: Text(l10n.deleteBonusConfirm(b.amount.toStringAsFixed(2))),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      context.read<EmployeeProfileBloc>().add(
+        DeleteBonusRequested(bonusId: b.id, periodId: periodId),
+      );
+    }
+  }
+
+  Future<void> _showSettlementDetailsSheet(
+    BuildContext context,
+    WorkPeriod period,
+  ) async {
+    final bloc = context.read<EmployeeProfileBloc>();
+    final completer = Completer<WorkPeriodSettlement?>();
+    bloc.add(
+      LoadPeriodSettlementRequested(periodId: period.id, completer: completer),
+    );
+    final settlement = await completer.future;
+    if (!context.mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    if (settlement == null) {
+      SnackBarUtils.showError(context, l10n.settlementNotAvailable);
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        bottom: false,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            AppLayout.bottomSheetClearance(sheetCtx, base: 20.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.receipt_long_rounded,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.settlementDetails,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  AppStatusBadge(
+                    label: settlement.status,
+                    color: Colors.green.shade700,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              _settlementLine(
+                theme,
+                l10n.workedDays,
+                '${settlement.totalWorkedDays} ${l10n.days}',
+              ),
+              _settlementLine(
+                theme,
+                l10n.baseRate,
+                '${settlement.dailyWage.toStringAsFixed(2)} EGP',
+              ),
+              _settlementLine(
+                theme,
+                l10n.totalSalary,
+                '${settlement.totalSalary.toStringAsFixed(2)} EGP',
+              ),
+              _settlementLine(
+                theme,
+                l10n.withdrawals,
+                '-${settlement.totalWithdrawals.toStringAsFixed(2)} EGP',
+              ),
+              _settlementLine(
+                theme,
+                l10n.bonuses,
+                '+${settlement.totalBonuses.toStringAsFixed(2)} EGP',
+              ),
+              if ((settlement.financialAccountName ?? '').isNotEmpty)
+                _settlementLine(
+                  theme,
+                  l10n.financialAccountLabel,
+                  settlement.financialAccountName!,
+                ),
+              _settlementLine(
+                theme,
+                l10n.finalSalary,
+                '${settlement.finalSalary.toStringAsFixed(2)} EGP',
+                isBold: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _settlementLine(
+    ThemeData theme,
+    String label,
+    String value, {
+    bool isBold = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Text(
+            value,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+              color: isBold ? theme.colorScheme.primary : null,
+            ),
+          ),
         ],
       ),
     );
@@ -984,26 +1427,10 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            l10n.shift,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedShift,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.schedule_outlined),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-            ),
+          AppDropdownField<String>(
+            labelText: l10n.shift,
+            value: _selectedShift,
+            prefixIcon: const Icon(Icons.schedule_outlined),
             items: [
               DropdownMenuItem(
                 value: 'Morning',
@@ -1267,15 +1694,7 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
                 ),
               ),
               const SizedBox(width: 8),
-              AppStatusBadge(
-                label: item.isSynced ? l10n.synced : l10n.pendingSync,
-                icon: item.isSynced
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.cloud_upload_outlined,
-                color: item.isSynced
-                    ? theme.colorScheme.primary
-                    : Colors.amber.shade700,
-              ),
+              AppSyncStatusBadge(isSynced: item.isSynced),
               if (!item.isSynced) ...[
                 const Spacer(),
                 IconButton(
@@ -1375,6 +1794,20 @@ class _EmployeeProfileViewState extends State<EmployeeProfileView> {
               );
             },
           ),
+          if (item.finalSalary != null && item.isSynced) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: OutlinedButton.icon(
+                onPressed: () => _showSettlementDetailsSheet(context, item),
+                icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                label: Text(l10n.viewSettlement),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

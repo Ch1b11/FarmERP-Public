@@ -63,12 +63,14 @@ class EmployeesView extends StatelessWidget {
         String searchQuery = '';
         List<Department> departments = [];
         String? departmentFilter;
+        EmployeeStatusFilter statusFilter = EmployeeStatusFilter.active;
 
         if (state is EmployeesLoaded) {
           employees = state.filteredEmployees;
           searchQuery = state.searchQuery;
           departments = state.departments;
           departmentFilter = state.departmentFilter;
+          statusFilter = state.statusFilter;
         } else if (state is EmployeesError &&
             state.cachedEmployees != null &&
             state.cachedEmployees!.isNotEmpty) {
@@ -131,6 +133,7 @@ class EmployeesView extends StatelessWidget {
               searchQuery: searchQuery,
               departments: departments,
               selectedDepartmentId: departmentFilter,
+              selectedStatusFilter: statusFilter,
               isLoading: isLoading,
             ),
             tabletLayout: (ctx) => EmployeesTabletLayout(
@@ -138,6 +141,7 @@ class EmployeesView extends StatelessWidget {
               searchQuery: searchQuery,
               departments: departments,
               selectedDepartmentId: departmentFilter,
+              selectedStatusFilter: statusFilter,
               isLoading: isLoading,
             ),
             desktopLayout: (ctx) => EmployeesDesktopLayout(
@@ -145,6 +149,7 @@ class EmployeesView extends StatelessWidget {
               searchQuery: searchQuery,
               departments: departments,
               selectedDepartmentId: departmentFilter,
+              selectedStatusFilter: statusFilter,
               isLoading: isLoading,
             ),
           ),

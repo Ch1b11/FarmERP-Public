@@ -21,12 +21,22 @@ class EmployeeUiHelper {
         return l10n.employeeDeleted;
       case 'employeeDeactivated':
         return l10n.employeeDeactivated;
+      case 'employeeReactivated':
+        return l10n.employeeReactivated;
       case 'startWorkPeriodSuccess':
         return l10n.startWorkPeriodSuccess;
       case 'withdrawalAddedSuccess':
         return l10n.withdrawalAddedSuccess;
+      case 'withdrawalUpdatedSuccess':
+        return l10n.withdrawalUpdatedSuccess;
+      case 'withdrawalDeletedSuccess':
+        return l10n.withdrawalDeletedSuccess;
       case 'bonusAddedSuccess':
         return l10n.bonusAddedSuccess;
+      case 'bonusUpdatedSuccess':
+        return l10n.bonusUpdatedSuccess;
+      case 'bonusDeletedSuccess':
+        return l10n.bonusDeletedSuccess;
       case 'periodCompletedSuccess':
         return l10n.periodCompletedSuccess;
       case 'deleteEmployeeActivePeriodWarning':

@@ -1,167 +1,117 @@
-# FarmERP — Workforce & Employee Management Module
+# FarmERP - Workforce & Employee Management Module
 
-> **Public Architecture Showcase:**  
-> This repository contains a production-grade feature slice extracted from **FarmERP**, a multi-tenant enterprise resource planning system built with Flutter and Dart. It showcases Clean Architecture, event-driven state management (BLoC), offline-first repository patterns, and responsive UI design across 48 Dart files.
+This repository contains the `employees` feature module extracted from **FarmERP**, a multi-tenant agricultural ERP built with Flutter and Dart (`com.ch1b1.farmerp` on Google Play). It demonstrates Feature-First Clean Architecture, BLoC state management, offline-first Hive CE caching with outbox sync, and responsive mobile/tablet/desktop layouts across 56 Dart files.
 
----
+## Architecture Overview
 
-## 🏛️ Architectural Overview
-
-The application follows a strict **Feature-First Clean Architecture** pattern, enforcing absolute separation between domain business rules, data infrastructure, and presentation logic. Below is the full architectural tree map showing the enterprise shared core foundation alongside the 20 modular feature domains, spotlighting the showcased **Employees** workforce feature:
+The module separates domain rules, data sources/repositories, and UI into three layers under `lib/features/employees/`, backed by shared core infrastructure in the main app:
 
 ```text
 lib/
-├── core/                        # Enterprise Shared Infrastructure & Foundations
+├── core/
+│   ├── cache/
+│   │   └── sync_cache_provider.dart     # Synchronous cache seeding for zero-flash startup
 │   ├── constants/
-│   │   └── constants.dart       # Global API routes, timeouts, and design tokens
+│   │   ├── api_constants.dart           # Production, bootstrap, and local probe URLs
+│   │   └── constants.dart               # Theme palettes, design tokens, layout helpers
 │   ├── di/
-│   │   └── injection_container.dart # Centralized GetIt service locator & factories
+│   │   └── injection_container.dart     # GetIt dependency registration
 │   ├── errors/
-│   │   ├── exceptions.dart      # Low-level network & storage exceptions
-│   │   └── failures.dart        # Typed domain failure hierarchy (Server, Network, Cache, Auth)
+│   │   ├── exceptions.dart              # Data-layer exceptions
+│   │   └── failures.dart                # Domain failures (Server, Network, Cache, Auth, Validation)
 │   ├── layout_manager/
-│   │   └── adaptive_layout_manager.dart # Tri-tier responsive builder (Mobile, Tablet, Desktop)
-│   ├── models/
-│   │   └── drawer_item_model.dart # Navigation drawer abstractions
+│   │   └── adaptive_layout_manager.dart # Mobile (<600), Tablet (600-1023), Desktop (1024+)
 │   ├── network/
-│   │   ├── api_client.dart      # Base HTTP client configuration
-│   │   ├── auth_event_bus.dart  # Cross-cutting auth event broadcast stream
-│   │   ├── auth_interceptor.dart # JWT injection, tenant header & 401 token refresh queue
-│   │   ├── basic_network_interceptor.dart # Request logging & network diagnostics
-│   │   └── network_info.dart    # Connectivity check abstractions
+│   │   ├── api_client.dart              # Dio client setup
+│   │   ├── auth_event_bus.dart          # Session epoch & auth resume/unauthorized events
+│   │   ├── auth_interceptor.dart        # JWT + X-Farm-Id injection & single-flight 401 refresh
+│   │   ├── basic_network_interceptor.dart
+│   │   ├── failover_interceptor.dart    # Idempotency-gated dead-host failover
+│   │   └── network_info.dart            # Connectivity check wrapper
 │   ├── routing/
-│   │   ├── app_router.dart      # GoRouter configuration & deep link mappings
-│   │   ├── go_router_refresh_stream.dart # Reactive router listenable for BLoC auth streams
-│   │   └── rbac_guard.dart      # Role-based route access controller & permissions guard
+│   │   ├── app_router.dart              # GoRouter routes & ShellRoute wrapper
+│   │   ├── go_router_refresh_stream.dart
+│   │   └── rbac_guard.dart              # Fail-closed role-based route guard
 │   ├── services/
-│   │   ├── session_manager.dart # Active session & farm context state
-│   │   └── storage_service.dart # Multi-tenant partitioned Hive storage manager
+│   │   ├── permissions_service.dart     # Dynamic role permissions cache
+│   │   ├── remote_endpoint_service.dart # Remote bootstrap endpoint discovery
+│   │   ├── session_manager.dart         # Farm switching & cross-user outbox isolation
+│   │   ├── storage_service.dart         # Farm-scoped Hive CE box & outbox lifecycle
+│   │   └── subscription_service.dart    # Tenant subscription notice state
 │   ├── shell/
-│   │   └── main_app_shell.dart  # Adaptive shell scaffold with drawer & bottom nav
+│   │   ├── drawer_favorites_cubit.dart  # Per-user pinned navigation routes
+│   │   └── main_app_shell.dart          # AppBar, drawer, sync error listener, global providers
 │   ├── sync/
-│   │   ├── async_lock.dart      # Async mutex lock for race-free queue execution
-│   │   ├── pending_mutation.dart # Serialized outbox mutation DTO
-│   │   └── sync_service.dart    # Background FIFO offline sync & cascading ID swap engine
+│   │   ├── async_lock.dart              # Non-reentrant lock for outbox operations
+│   │   ├── pending_mutation.dart        # Serialized outbox mutation model
+│   │   └── sync_service.dart            # FIFO outbox drain, temp-ID swapping, 4xx rollbacks
 │   ├── theme/
-│   │   ├── app_spacing.dart     # Canonical padding & margin design tokens
-│   │   ├── language_cubit.dart  # Language & RTL locale state management
-│   │   ├── theme.dart           # Light/Dark Material 3 theme configurations
-│   │   ├── theme_cubit.dart     # Dynamic theme switching Cubit
-│   │   └── theme_state.dart     # Theme state models
-│   ├── utils/
-│   │   ├── app_snack_bar.dart   # Floating UI toast & notification utilities
-│   │   ├── asset_type_utils.dart # File & MIME resolution helpers
-│   │   ├── date_formatter.dart  # Localized date & time formatting
-│   │   ├── dio_error_parser.dart # Backend ProblemDetails & rate limit error parser
-│   │   ├── field_update.dart    # Partial update helpers
-│   │   ├── id_utils.dart        # UUID & numeric ID parsing utilities
-│   │   ├── live_markdown_controller.dart # In-line regex markdown highlighting controller
-│   │   ├── logger.dart          # Production-safe logging wrappers
-│   │   ├── markdown_utils.dart  # Markdown sanitization & link parsing
-│   │   ├── snackbar_utils.dart  # Context-free snackbar dispatchers
-│   │   ├── sort_utils.dart      # Id-based and timestamp sorting algorithms
-│   │   └── task_parser.dart     # Embedded task syntax parser
-│   └── widgets/
-│       ├── app_action_button.dart
-│       ├── app_circular_indicator.dart
-│       ├── app_content_card.dart
-│       ├── app_drawer.dart
-│       ├── app_dropdown.dart
-│       ├── app_editor_sheet.dart
-│       ├── app_feature_card.dart
-│       ├── app_item_card.dart
-│       ├── app_responsive_grid.dart
-│       ├── app_selection_modal.dart
-│       ├── app_status_badge.dart
-│       ├── app_step_row.dart
-│       ├── app_text_field.dart
-│       ├── app_underlined_text_field.dart
-│       ├── breadcrumbs.dart
-│       ├── compact_tree_icon.dart
-│       ├── custom_appbar.dart
-│       ├── drawer_category_header.dart
-│       ├── drawer_menu_list.dart
-│       ├── drawer_menu_tile.dart
-│       ├── empty_state_indicator.dart
-│       ├── event_card_widget.dart
-│       ├── financial_summary_card.dart
-│       ├── processing_dialog.dart
-│       ├── quick_action_button.dart
-│       ├── section_header.dart
-│       ├── shared_app_bar.dart
-│       ├── skeleton_loader.dart
-│       └── theme_toggle_icon.dart
+│   │   ├── app_spacing.dart
+│   │   ├── language_cubit.dart          # English / Arabic runtime locale toggle
+│   │   ├── native_theme_bridge.dart     # Android native splash/window theme sync
+│   │   ├── theme.dart                   # Light, Dark, and OLED themes
+│   │   ├── theme_cubit.dart
+│   │   └── theme_state.dart
+│   ├── utils/                           # Arabic numeral normalization, date/sort/logger/error helpers
+│   └── widgets/                         # Shared buttons, inputs, cards, modals, skeletons
 │
-└── features/                    # 20 Enterprise Feature Domains
-    ├── auth/                    # Authentication, login, password recovery & token storage
-    ├── contracts/               # Commercial contracts, renewals, and lifecycle operations
-    ├── crop_types/              # Crop catalog and botanical management
-    ├── customer_statements/     # Customer account ledger statements & PDF exports
-    ├── customers/               # Customer relationship management & contacts
-    ├── dashboard/               # Executive KPI metrics, cards & quick actions
-    ├── deliveries/              # Harvest delivery dispatching & tracking
-    ├── departments/             # Organizational hierarchy & department CRUD
-    ├── employees/               # [Spotlighted in this Repository]
-    │   ├── domain/              # Pure Dart domain logic (zero framework dependencies)
-    │   │   ├── entities/        # Core business models (Employee, Department, WorkPeriod)
-    │   │   ├── repositories/    # Abstract repository contracts (IEmployeesRepository, etc.)
-    │   │   ├── usecases/        # 15 isolated command/query use cases
-    │   │   └── utils/           # Domain calculations (WorkPeriodCalculator: worked days, wages, net pay)
-    │   ├── data/                # Infrastructure implementation & data access
-    │   │   ├── datasources/     # Remote (REST) and Local (Hive cache) data sources
-    │   │   ├── models/          # DTOs with JSON serialization & local storage mapping
-    │   │   └── repositories/    # Repository implementations coordinating network & local cache
-    │   └── presentation/        # User interface & reactive state management
-    │       ├── bloc/            # BLoCs, Events, and States (EmployeesBloc, EmployeeProfileBloc)
-    │       ├── screens/         # Top-level screen widgets (EmployeesScreen, EmployeeProfileScreen)
-    │       ├── utils/           # UI presentation helpers, color coding, and initials generation
-    │       └── widgets/         # Reusable UI components, sheets, and adaptive layouts
-    │           └── components/  # Responsive layout trees (Mobile, Tablet, Desktop)
-    ├── fertilizer_categories/   # Agricultural fertilizer categories & specifications
-    ├── fertilizer_usage/        # Crop-field chemical application tracking
-    ├── fields/                  # Farm plots, field boundaries, and area tracking
-    ├── finance/                 # General ledger, payables, receivables & atomic transfers
-    ├── inventory/               # Tri-category inventory (crops, fertilizers, equipment)
-    ├── planting_batches/        # Sowing batches, field assignment & lifecycle tracking
-    ├── purchase_orders/         # Supplier procurement & purchase orders
-    ├── reports/                 # Financial, operational, and agronomic reports
-    ├── sales_orders/            # Sales pipeline, orders, and fulfillment
-    ├── tenants/                 # Multi-tenant farm switching & tenant portal
-    └── users/                   # RBAC user management, roles & invitations
+└── features/                            # 20 feature modules in the full app
+    ├── auth/
+    ├── contracts/
+    ├── crop_types/
+    ├── customer_statements/
+    ├── customers/
+    ├── dashboard/
+    ├── deliveries/
+    ├── departments/
+    ├── employees/                       # Included in this repository
+    │   ├── data/
+    │   │   ├── datasources/             # Local Hive CE + remote Dio data sources
+    │   │   ├── models/                  # DTOs with API & local JSON serialization
+    │   │   └── repositories/            # Offline-first repositories & outbox queuing
+    │   ├── domain/
+    │   │   ├── entities/                # Employee, Department, WorkPeriod, Withdrawal, Bonus, Settlement
+    │   │   ├── repositories/            # Repository interfaces
+    │   │   ├── usecases/                # 17 use case files
+    │   │   └── utils/                   # WorkPeriodCalculator
+    │   └── presentation/
+    │       ├── bloc/                    # EmployeesBloc & EmployeeProfileBloc
+    │       ├── screens/                 # EmployeesScreen & EmployeeProfileScreen
+    │       ├── utils/                   # EmployeeUiHelper
+    │       └── widgets/                 # Sheets, tiles, and mobile/tablet/desktop layouts
+    ├── fertilizer_categories/
+    ├── fertilizer_usage/
+    ├── fields/
+    ├── finance/
+    ├── inventory/
+    ├── planting_batches/
+    ├── purchase_orders/
+    ├── reports/
+    ├── sales_orders/
+    ├── tenants/
+    └── users/
 ```
 
----
+## Module Highlights
 
-## 🔑 Key Engineering Highlights
+### Domain Layer
+* **17 Use Case Files:** Covers employee CRUD, soft deactivation/reactivation, department lookup, active/historical work periods, mid-period withdrawals and accrued bonuses (create/update/delete), period completion and settlement, and discarding unsynced offline periods.
+* **`WorkPeriodCalculator`:** Computes worked days (accounting for morning `1.0` vs. afternoon `0.5` arrival), gross salary, and net payable balance (`totalSalary - totalWithdrawals + totalBonuses`).
 
-### 1. Pure Domain Layer & Use Case Separation
-* **15 Granular Use Cases:** Every operation—from employee creation and deactivation to attendance check-in (`StartWorkPeriodUseCase`), salary completion (`CompleteAndSettlePeriodUseCase`), and mid-period cash advances (`AddWithdrawalUseCase`)—is encapsulated into an isolated, testable Use Case class.
-* **Deterministic Calculation Utility:** `WorkPeriodCalculator` computes worked day fractions (morning full shift vs. afternoon half shift), gross wage calculations, and net payable balances entirely within the domain layer.
+### Data Layer & Offline-First Sync
+* **Local-First Reads & Optimistic Writes:** Queries emit cached Hive CE data immediately while refreshing from the API in the background. Creates, updates, withdrawals, bonuses, and settlements write locally first (using temporary UUIDs) and enqueue `PendingMutation` entries for `SyncService`.
+* **Cross-Module Write-Through:** Cash withdrawals and final salary settlements check account balance locally and update both `financeAccountsBox` and `financeLedgerBox` immediately, while bonuses remain accrued-only on the work period.
+* **Functional Error Handling:** Repositories catch data-layer exceptions and return `Either<Failure, T>` via `dartz`.
 
-### 2. Dual BLoC State Management
-* **`EmployeesBloc`:** Manages directory-level operations including paginated fetching, department filtering, search queries, employee creation, and deactivation. Employs optimistic state updates backed by local persistence.
-* **`EmployeeProfileBloc`:** Orchestrates complex employee profile states: instant loading from local cache, non-blocking background synchronization, active work period tracking, bonus/withdrawal transactions, and final settlement workflows.
+### State Management & Responsive UI
+* **`EmployeesBloc` & `EmployeeProfileBloc`:** Manage reactive Hive stream subscriptions, status filtering (`active`, `inactive`, `all`), department enrichment, search queries, and profile work-period/financial workflows.
+* **Responsive Layouts:** `AdaptiveLayoutManager` switches between mobile (`< 600px`), tablet (`600px - 1023px`), and desktop (`>= 1024px`) layouts.
 
-### 3. Offline-First Data Layer Design
-* **Interface Segregation:** Abstract data sources (`EmployeesRemoteDataSource` vs. `EmployeesLocalDataSource`) decouple network I/O from disk storage.
-* **Functional Error Handling:** Repository contracts return `Either<Failure, T>` using functional typing (`dartz`), preventing uncaught runtime exceptions and standardizing error states across UI layers.
-* **Optimistic Local Caching:** Queries read immediately from local Hive cache while triggering non-blocking remote synchronization.
+## Tech Stack
 
-### 4. Tri-Tier Responsive Presentation
-* **Adaptive Breakpoints:** Every screen adapts across three distinct form-factors:
-  * **Mobile (`< 600px`):** Single-column stacked cards, modal bottom sheets (`EmployeeEditorSheet`, `CompletePeriodSheet`), and compact metrics.
-  * **Tablet (`600px – 1023px`):** Multi-column split views and side drawers.
-  * **Desktop (`≥ 1024px`):** Full data grids, persistent side panels, and expanded operation workflows.
-
----
-
-## 🛠️ Tech Stack & Dependencies
-
-* **Language & Framework:** Dart, Flutter
-* **Architecture:** Clean Architecture (Feature-First)
+* **Framework:** Flutter / Dart
 * **State Management:** `flutter_bloc`
-* **Functional Programming:** `dartz` (`Either<Failure, T>`)
-* **Value Equality:** `equatable`
+* **Local Storage:** `hive_ce`
 * **Networking:** `dio`
-* **Persistence:** `hive`
-* **Navigation:** `go_router`
+* **Routing:** `go_router`
+* **Functional Types & Equality:** `dartz`, `equatable`

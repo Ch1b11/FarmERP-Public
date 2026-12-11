@@ -19,8 +19,7 @@ class EmployeesLocalDataSourceImpl implements IEmployeesLocalDataSource {
 
   EmployeesLocalDataSourceImpl({required this.storageService});
 
-  @override
-  Future<List<EmployeeModel>> getCachedEmployees() async {
+  List<EmployeeModel> getCachedEmployeesSync() {
     final box = storageService.employeesBox;
     final items = <EmployeeModel>[];
     for (final raw in box.values) {
@@ -29,8 +28,20 @@ class EmployeesLocalDataSourceImpl implements IEmployeesLocalDataSource {
         items.add(EmployeeModel.fromLocalJson(map));
       } catch (_) {}
     }
-    items.sort((a, b) => SortUtils.compareIds(a.id, b.id));
+    items.sort(
+      (a, b) => SortUtils.compareEntities(
+        isSyncedA: a.isSynced,
+        isSyncedB: b.isSynced,
+        idA: a.id,
+        idB: b.id,
+      ),
+    );
     return items;
+  }
+
+  @override
+  Future<List<EmployeeModel>> getCachedEmployees() async {
+    return getCachedEmployeesSync();
   }
 
   @override
@@ -81,16 +92,25 @@ class EmployeesLocalDataSourceImpl implements IEmployeesLocalDataSource {
     final box = storageService.employeesBox;
 
     final incomingIds = employees.map((e) => e.id).toSet();
-    final keysToRemove = <String>[];
+    final keysToRemove = <dynamic>[];
     for (final key in box.keys) {
       final kStr = key.toString();
-      if (!incomingIds.contains(kStr)) {
+      final mappedServerId = storageService.getServerId(kStr);
+      final isSupersededTemp =
+          mappedServerId != null && incomingIds.contains(mappedServerId);
+      final isLegacyIntKey = key is int && incomingIds.contains(kStr);
+
+      if (!incomingIds.contains(kStr) || isSupersededTemp || isLegacyIntKey) {
         final raw = box.get(key);
         if (raw != null) {
           try {
             final map = json.decode(raw);
-            if (map is Map && map['isSynced'] == true) {
-              keysToRemove.add(kStr);
+            if (map is Map) {
+              if (isSupersededTemp ||
+                  isLegacyIntKey ||
+                  map['isSynced'] == true) {
+                keysToRemove.add(key);
+              }
             }
           } catch (_) {}
         }
@@ -106,19 +126,52 @@ class EmployeesLocalDataSourceImpl implements IEmployeesLocalDataSource {
       itemsToPut[merged.id] = json.encode(merged.toLocalJson());
     }
     await box.putAll(itemsToPut);
+    await storageService.setBoxHydrated('employees');
   }
 
   @override
   Future<void> cacheEmployee(EmployeeModel employee) async {
     final merged = _mergeWithExisting(employee);
-    await storageService.employeesBox.put(
-      merged.id,
-      json.encode(merged.toLocalJson()),
-    );
+    final box = storageService.employeesBox;
+    final jsonStr = json.encode(merged.toLocalJson());
+
+    var effectiveKey = merged.id;
+    final serverId = storageService.getServerId(merged.id);
+    if (serverId != null && serverId != merged.id) {
+      effectiveKey = serverId;
+      await box.delete(merged.id);
+    }
+
+    await box.put(effectiveKey, jsonStr);
+
+    final intId = int.tryParse(effectiveKey);
+    if (intId != null && box.containsKey(intId)) {
+      await box.delete(intId);
+    }
+    final clientId = storageService.getClientId(effectiveKey);
+    if (clientId != null &&
+        clientId != effectiveKey &&
+        box.containsKey(clientId)) {
+      await box.delete(clientId);
+    }
+
+    await storageService.setBoxHydrated('employees');
   }
 
   EmployeeModel _mergeWithExisting(EmployeeModel incoming) {
-    final raw = storageService.employeesBox.get(incoming.id);
+    var raw = storageService.employeesBox.get(incoming.id);
+    if (raw == null) {
+      final intId = int.tryParse(incoming.id);
+      if (intId != null) raw = storageService.employeesBox.get(intId);
+    }
+    if (raw == null) {
+      final serverId = storageService.getServerId(incoming.id);
+      if (serverId != null) raw = storageService.employeesBox.get(serverId);
+    }
+    if (raw == null) {
+      final clientId = storageService.getClientId(incoming.id);
+      if (clientId != null) raw = storageService.employeesBox.get(clientId);
+    }
     if (raw == null) return incoming;
     try {
       final map = json.decode(raw) as Map<String, dynamic>;
@@ -137,7 +190,22 @@ class EmployeesLocalDataSourceImpl implements IEmployeesLocalDataSource {
 
   @override
   Future<void> deleteCachedEmployee(String id) async {
-    await storageService.employeesBox.delete(id);
+    final box = storageService.employeesBox;
+    final keysToDelete = <dynamic>{id};
+    final intId = int.tryParse(id);
+    if (intId != null) keysToDelete.add(intId);
+    final serverId = storageService.getServerId(id);
+    if (serverId != null) {
+      keysToDelete.add(serverId);
+      final sIntId = int.tryParse(serverId);
+      if (sIntId != null) keysToDelete.add(sIntId);
+    }
+    final clientId = storageService.getClientId(id);
+    if (clientId != null) {
+      keysToDelete.add(clientId);
+    }
+    await box.deleteAll(keysToDelete);
+    await storageService.setBoxHydrated('employees');
   }
 
   @override

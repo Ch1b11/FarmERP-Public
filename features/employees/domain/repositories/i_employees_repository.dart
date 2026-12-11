@@ -44,6 +44,8 @@ abstract class IEmployeesRepository {
 
   Future<Either<Failure, void>> deactivateEmployee(String id);
 
+  Future<Either<Failure, Employee>> reactivateEmployee(String id);
+
   Future<Either<Failure, List<Department>>> getDepartments();
 
   Stream<List<Employee>> watchEmployees();

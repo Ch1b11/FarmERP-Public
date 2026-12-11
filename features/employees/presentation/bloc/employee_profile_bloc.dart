@@ -7,7 +7,9 @@ import '../../../../core/errors/failures.dart';
 import '../../domain/entities/employee.dart';
 import '../../../finance/domain/entities/finance_account.dart';
 import '../../../finance/domain/usecases/get_finance_accounts_usecase.dart';
+import '../../domain/entities/work_bonus.dart';
 import '../../domain/entities/work_period.dart';
+import '../../domain/entities/work_withdrawal.dart';
 import '../../domain/usecases/add_bonus_usecase.dart';
 import '../../domain/usecases/add_withdrawal_usecase.dart';
 import '../../domain/usecases/complete_and_settle_period_usecase.dart';
@@ -17,6 +19,8 @@ import '../../domain/usecases/discard_offline_work_period_usecase.dart';
 import '../../domain/usecases/get_active_work_period_usecase.dart';
 import '../../domain/usecases/get_employee_by_id_usecase.dart';
 import '../../domain/usecases/get_work_period_history_usecase.dart';
+import '../../domain/usecases/manage_work_period_financials_usecase.dart';
+import '../../domain/usecases/reactivate_employee_usecase.dart';
 import '../../domain/usecases/start_work_period_usecase.dart';
 import 'employee_profile_event.dart';
 import 'employee_profile_state.dart';
@@ -33,10 +37,15 @@ class EmployeeProfileBloc
   final CompleteAndSettlePeriodUseCase completeAndSettlePeriodUseCase;
   final DeleteEmployeeUseCase deleteEmployeeUseCase;
   final DeactivateEmployeeUseCase deactivateEmployeeUseCase;
+  final ReactivateEmployeeUseCase? reactivateEmployeeUseCase;
   final DiscardOfflineWorkPeriodUseCase? discardOfflineWorkPeriodUseCase;
+  final ManageWorkPeriodFinancialsUseCase? manageWorkPeriodFinancialsUseCase;
 
   StreamSubscription<List<WorkPeriod>>? _historySubscription;
   StreamSubscription<WorkPeriod?>? _activePeriodSubscription;
+  StreamSubscription<List<WorkWithdrawal>>? _withdrawalsSubscription;
+  StreamSubscription<List<WorkBonus>>? _bonusesSubscription;
+  String? _watchedPeriodId;
 
   EmployeeProfileBloc({
     required this.getEmployeeByIdUseCase,
@@ -49,18 +58,64 @@ class EmployeeProfileBloc
     required this.completeAndSettlePeriodUseCase,
     required this.deleteEmployeeUseCase,
     required this.deactivateEmployeeUseCase,
+    this.reactivateEmployeeUseCase,
     this.discardOfflineWorkPeriodUseCase,
+    this.manageWorkPeriodFinancialsUseCase,
   }) : super(EmployeeProfileInitial()) {
     on<ProfileLoadRequested>(_onProfileLoadRequested);
     on<ProfileDeleteRequested>(_onProfileDeleteRequested);
     on<ProfileDeactivateRequested>(_onProfileDeactivateRequested);
+    on<ProfileReactivateRequested>(_onProfileReactivateRequested);
     on<StartWorkPeriodSubmitted>(_onStartWorkPeriodSubmitted);
     on<WithdrawalSubmitted>(_onWithdrawalSubmitted);
     on<BonusSubmitted>(_onBonusSubmitted);
+    on<UpdateWithdrawalSubmitted>(_onUpdateWithdrawalSubmitted);
+    on<DeleteWithdrawalRequested>(_onDeleteWithdrawalRequested);
+    on<UpdateBonusSubmitted>(_onUpdateBonusSubmitted);
+    on<DeleteBonusRequested>(_onDeleteBonusRequested);
+    on<LoadPeriodSettlementRequested>(_onLoadPeriodSettlementRequested);
+    on<PeriodWithdrawalsUpdated>(_onPeriodWithdrawalsUpdated);
+    on<PeriodBonusesUpdated>(_onPeriodBonusesUpdated);
     on<PeriodCompletionSubmitted>(_onPeriodCompletionSubmitted);
     on<DiscardWorkPeriodRequested>(_onDiscardWorkPeriodRequested);
     on<WorkHistoryUpdated>(_onWorkHistoryUpdated);
     on<ActivePeriodUpdated>(_onActivePeriodUpdated);
+  }
+
+  Future<void> _subscribeAndFetchPeriodFinancials(
+    String? periodId, {
+    bool fetchRemote = true,
+  }) async {
+    final manager = manageWorkPeriodFinancialsUseCase;
+    if (manager == null) return;
+    if (periodId == null || periodId.isEmpty) {
+      _watchedPeriodId = null;
+      await _withdrawalsSubscription?.cancel();
+      await _bonusesSubscription?.cancel();
+      _withdrawalsSubscription = null;
+      _bonusesSubscription = null;
+      return;
+    }
+
+    if (_watchedPeriodId != periodId) {
+      _watchedPeriodId = periodId;
+      await _withdrawalsSubscription?.cancel();
+      _withdrawalsSubscription = manager
+          .watchWithdrawals(periodId)
+          .listen((list) => add(PeriodWithdrawalsUpdated(list)));
+
+      await _bonusesSubscription?.cancel();
+      _bonusesSubscription = manager
+          .watchBonuses(periodId)
+          .listen((list) => add(PeriodBonusesUpdated(list)));
+    }
+
+    if (fetchRemote) {
+      await Future.wait([
+        manager.getWithdrawals(periodId),
+        manager.getBonuses(periodId),
+      ]);
+    }
   }
 
   Future<void> _onProfileLoadRequested(
@@ -130,7 +185,6 @@ class EmployeeProfileBloc
             return null;
           },
           (employee) async {
-
             if (state is! EmployeeProfileLoaded) {
               emit(
                 EmployeeProfileLoaded(
@@ -156,7 +210,6 @@ class EmployeeProfileBloc
     try {
       final periodFuture = getActiveWorkPeriodUseCase(event.employeeId);
       final historyFuture = getWorkPeriodHistoryUseCase(event.employeeId);
-
       final financeFuture = cachedFinance.isEmpty
           ? getFinanceAccountsUseCase()
           : Future.value(Right<Failure, List<FinanceAccount>>(cachedFinance));
@@ -171,7 +224,8 @@ class EmployeeProfileBloc
         final currentLoaded = state as EmployeeProfileLoaded;
         final periodResult = results[0] as Either<Failure, WorkPeriod?>;
         final historyResult = results[1] as Either<Failure, List<WorkPeriod>>;
-        final financeResult = results[2] as Either<Failure, List<FinanceAccount>>;
+        final financeResult =
+            results[2] as Either<Failure, List<FinanceAccount>>;
 
         final activePeriod = periodResult.fold(
           (_) => currentLoaded.activePeriod,
@@ -193,10 +247,9 @@ class EmployeeProfileBloc
             financeAccounts: financeAccounts,
           ),
         );
+        await _subscribeAndFetchPeriodFinancials(activePeriod?.id);
       }
-    } catch (_) {
-
-    }
+    } catch (_) {}
   }
 
   Future<void> _onProfileDeleteRequested(
@@ -248,6 +301,35 @@ class EmployeeProfileBloc
           isSubmitting: false,
           isDeleted: true,
           successMessage: 'employeeDeactivated',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onProfileReactivateRequested(
+    ProfileReactivateRequested event,
+    Emitter<EmployeeProfileState> emit,
+  ) async {
+    final currentState = state;
+    if (currentState is! EmployeeProfileLoaded) return;
+    final useCase = reactivateEmployeeUseCase;
+    if (useCase == null) return;
+
+    emit(currentState.copyWith(isSubmitting: true));
+
+    final result = await useCase(currentState.employee.id);
+    result.fold(
+      (failure) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          errorMessage: failure.message,
+        ),
+      ),
+      (reactivated) => emit(
+        currentState.copyWith(
+          employee: reactivated,
+          isSubmitting: false,
+          successMessage: 'employeeReactivated',
         ),
       ),
     );
@@ -476,13 +558,252 @@ class EmployeeProfileBloc
       } else {
         emit(currentState.copyWith(activePeriod: active));
       }
+      _subscribeAndFetchPeriodFinancials(active?.id, fetchRemote: false);
     }
+  }
+
+  void _onPeriodWithdrawalsUpdated(
+    PeriodWithdrawalsUpdated event,
+    Emitter<EmployeeProfileState> emit,
+  ) {
+    final currentState = state;
+    if (currentState is EmployeeProfileLoaded) {
+      emit(
+        currentState.copyWith(
+          activeWithdrawals: event.withdrawals.cast<WorkWithdrawal>(),
+        ),
+      );
+    }
+  }
+
+  void _onPeriodBonusesUpdated(
+    PeriodBonusesUpdated event,
+    Emitter<EmployeeProfileState> emit,
+  ) {
+    final currentState = state;
+    if (currentState is EmployeeProfileLoaded) {
+      emit(
+        currentState.copyWith(
+          activeBonuses: event.bonuses.cast<WorkBonus>(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onUpdateWithdrawalSubmitted(
+    UpdateWithdrawalSubmitted event,
+    Emitter<EmployeeProfileState> emit,
+  ) async {
+    final manager = manageWorkPeriodFinancialsUseCase;
+    final currentState = state;
+    if (manager == null || currentState is! EmployeeProfileLoaded) return;
+
+    emit(currentState.copyWith(isSubmitting: true));
+
+    final result = await manager.updateWithdrawal(
+      withdrawalId: event.withdrawalId,
+      periodId: event.periodId,
+      date: event.date,
+      amount: event.amount,
+      financialAccountId: event.financialAccountId,
+      notes: event.notes,
+    );
+
+    final refreshedPeriod = await getActiveWorkPeriodUseCase.getCached(
+      currentState.employee.id,
+    );
+    final updatedPeriod = refreshedPeriod.fold(
+      (_) => currentState.activePeriod,
+      (p) => p ?? currentState.activePeriod,
+    );
+
+    result.fold(
+      (failure) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          errorMessage: failure.message,
+        ),
+      ),
+      (_) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          activePeriod: updatedPeriod,
+          successMessage: 'withdrawalUpdatedSuccess',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onDeleteWithdrawalRequested(
+    DeleteWithdrawalRequested event,
+    Emitter<EmployeeProfileState> emit,
+  ) async {
+    final manager = manageWorkPeriodFinancialsUseCase;
+    final currentState = state;
+    if (manager == null || currentState is! EmployeeProfileLoaded) return;
+
+    emit(currentState.copyWith(isSubmitting: true));
+
+    final result = await manager.deleteWithdrawal(
+      withdrawalId: event.withdrawalId,
+      periodId: event.periodId,
+    );
+
+    final refreshedPeriod = await getActiveWorkPeriodUseCase.getCached(
+      currentState.employee.id,
+    );
+    final updatedPeriod = refreshedPeriod.fold(
+      (_) => currentState.activePeriod,
+      (p) => p ?? currentState.activePeriod,
+    );
+
+    result.fold(
+      (failure) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          errorMessage: failure.message,
+        ),
+      ),
+      (_) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          activePeriod: updatedPeriod,
+          successMessage: 'withdrawalDeletedSuccess',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onUpdateBonusSubmitted(
+    UpdateBonusSubmitted event,
+    Emitter<EmployeeProfileState> emit,
+  ) async {
+    final manager = manageWorkPeriodFinancialsUseCase;
+    final currentState = state;
+    if (manager == null || currentState is! EmployeeProfileLoaded) return;
+
+    emit(currentState.copyWith(isSubmitting: true));
+
+    final result = await manager.updateBonus(
+      bonusId: event.bonusId,
+      periodId: event.periodId,
+      date: event.date,
+      amount: event.amount,
+      notes: event.notes,
+    );
+
+    final refreshedPeriod = await getActiveWorkPeriodUseCase.getCached(
+      currentState.employee.id,
+    );
+    final updatedPeriod = refreshedPeriod.fold(
+      (_) => currentState.activePeriod,
+      (p) => p ?? currentState.activePeriod,
+    );
+
+    result.fold(
+      (failure) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          errorMessage: failure.message,
+        ),
+      ),
+      (_) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          activePeriod: updatedPeriod,
+          successMessage: 'bonusUpdatedSuccess',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onDeleteBonusRequested(
+    DeleteBonusRequested event,
+    Emitter<EmployeeProfileState> emit,
+  ) async {
+    final manager = manageWorkPeriodFinancialsUseCase;
+    final currentState = state;
+    if (manager == null || currentState is! EmployeeProfileLoaded) return;
+
+    emit(currentState.copyWith(isSubmitting: true));
+
+    final result = await manager.deleteBonus(
+      bonusId: event.bonusId,
+      periodId: event.periodId,
+    );
+
+    final refreshedPeriod = await getActiveWorkPeriodUseCase.getCached(
+      currentState.employee.id,
+    );
+    final updatedPeriod = refreshedPeriod.fold(
+      (_) => currentState.activePeriod,
+      (p) => p ?? currentState.activePeriod,
+    );
+
+    result.fold(
+      (failure) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          errorMessage: failure.message,
+        ),
+      ),
+      (_) => emit(
+        currentState.copyWith(
+          isSubmitting: false,
+          activePeriod: updatedPeriod,
+          successMessage: 'bonusDeletedSuccess',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onLoadPeriodSettlementRequested(
+    LoadPeriodSettlementRequested event,
+    Emitter<EmployeeProfileState> emit,
+  ) async {
+    final manager = manageWorkPeriodFinancialsUseCase;
+    final currentState = state;
+    if (manager == null || currentState is! EmployeeProfileLoaded) {
+      event.completer?.complete(null);
+      return;
+    }
+
+    emit(
+      currentState.copyWith(
+        isLoadingSettlement: true,
+        clearSelectedSettlement: true,
+      ),
+    );
+
+    final result = await manager.getSettlementDetails(event.periodId);
+    result.fold(
+      (failure) {
+        emit(
+          currentState.copyWith(
+            isLoadingSettlement: false,
+            errorMessage: failure.message,
+          ),
+        );
+        event.completer?.complete(null);
+      },
+      (settlement) {
+        emit(
+          currentState.copyWith(
+            isLoadingSettlement: false,
+            selectedSettlement: settlement,
+          ),
+        );
+        event.completer?.complete(settlement);
+      },
+    );
   }
 
   @override
   Future<void> close() {
     _historySubscription?.cancel();
     _activePeriodSubscription?.cancel();
+    _withdrawalsSubscription?.cancel();
+    _bonusesSubscription?.cancel();
     return super.close();
   }
 }

@@ -14,6 +14,7 @@ class Employee extends Equatable {
   final double? dailyWage;
   final bool isActive;
   final bool isSynced;
+  final String? version;
 
   int? get departmentIdInt => int.tryParse(departmentId ?? '');
 
@@ -31,6 +32,7 @@ class Employee extends Equatable {
     this.dailyWage,
     this.isActive = true,
     this.isSynced = true,
+    this.version,
   });
 
   Employee copyWith({
@@ -47,6 +49,7 @@ class Employee extends Equatable {
     double? dailyWage,
     bool? isActive,
     bool? isSynced,
+    String? version,
   }) {
     return Employee(
       id: id ?? this.id,
@@ -62,6 +65,7 @@ class Employee extends Equatable {
       dailyWage: dailyWage ?? this.dailyWage,
       isActive: isActive ?? this.isActive,
       isSynced: isSynced ?? this.isSynced,
+      version: version ?? this.version,
     );
   }
 
@@ -84,7 +88,8 @@ class Employee extends Equatable {
                   other.dailyWage != null &&
                   (dailyWage! - other.dailyWage!).abs() < 0.0001)) &&
           isActive == other.isActive &&
-          isSynced == other.isSynced);
+          isSynced == other.isSynced &&
+          version == other.version);
 
   @override
   int get hashCode => Object.hash(
@@ -101,6 +106,7 @@ class Employee extends Equatable {
     dailyWage,
     isActive,
     isSynced,
+    version,
   );
 
   @override
@@ -118,5 +124,6 @@ class Employee extends Equatable {
     dailyWage,
     isActive,
     isSynced,
+    version,
   ];
 }

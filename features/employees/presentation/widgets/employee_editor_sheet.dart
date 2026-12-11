@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/widgets/app_editor_sheet.dart';
+import '../../../../core/utils/arabic_number_utils.dart';
 import '../../../../core/widgets/app_action_button.dart';
+import '../../../../core/widgets/app_dropdown_field.dart';
+import '../../../../core/widgets/app_editor_sheet.dart';
+import '../../../../core/widgets/app_number_field.dart';
+import '../../../../core/widgets/app_text_field.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/entities/department.dart';
 import '../../domain/entities/employee.dart';
@@ -21,6 +24,7 @@ class EmployeeEditorSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => BlocProvider.value(
         value: bloc,
@@ -134,25 +138,11 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
   String? _nullIfEmpty(String? v) =>
       (v == null || v.trim().isEmpty) ? null : v.trim();
 
-  InputDecoration _dec(
-    AppLocalizations l10n,
-    String label,
-    String hint,
-    IconData icon,
-  ) {
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      prefixIcon: Icon(icon, size: 20),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-    );
-  }
-
   void _onSave(BuildContext ctx) {
     if (!_formKey.currentState!.validate()) return;
 
     final wageText = _wageCtrl.text.trim();
-    final parsedWage = double.tryParse(wageText) ?? 0.0;
+    final parsedWage = ArabicNumberUtils.tryParseDouble(wageText) ?? 0.0;
     final refEmp = _loadedEmployee ?? widget.employee;
     final wageVal =
         (refEmp != null &&
@@ -283,35 +273,28 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-
-            TextFormField(
+            AppTextField(
               controller: _firstNameCtrl,
-              decoration: _dec(
-                l10n,
-                l10n.employeeFirstNameLabel,
-                l10n.employeeFirstNameHint,
-                Icons.person_outline_rounded,
-              ),
+              label: l10n.employeeFirstNameLabel,
+              hint: l10n.employeeFirstNameHint,
+              prefixIcon: Icons.person_outline_rounded,
+              borderRadius: 12,
+              isRequired: true,
+              requiredErrorMessage: l10n.enterEmployeeFirstNameError,
               validator: (v) {
-                if (v == null || v.trim().isEmpty) {
-                  return l10n.enterEmployeeFirstNameError;
-                }
-                if (v.trim().length > 50) {
+                if (v != null && v.trim().length > 50) {
                   return l10n.employeeFirstNameLengthError;
                 }
                 return null;
               },
             ),
-            const SizedBox(height: 12),
 
-            TextFormField(
+            AppTextField(
               controller: _middleNameCtrl,
-              decoration: _dec(
-                l10n,
-                l10n.employeeMiddleNameLabel,
-                l10n.employeeMiddleNameHint,
-                Icons.person_outline_rounded,
-              ),
+              label: l10n.employeeMiddleNameLabel,
+              hint: l10n.employeeMiddleNameHint,
+              prefixIcon: Icons.person_outline_rounded,
+              borderRadius: 12,
               validator: (v) {
                 if (v != null && v.trim().length > 50) {
                   return l10n.employeeMiddleNameLengthError;
@@ -319,37 +302,32 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
                 return null;
               },
             ),
-            const SizedBox(height: 12),
 
-            TextFormField(
+            AppTextField(
               controller: _lastNameCtrl,
-              decoration: _dec(
-                l10n,
-                l10n.employeeLastNameLabel,
-                l10n.employeeLastNameHint,
-                Icons.person_outline_rounded,
-              ),
+              label: l10n.employeeLastNameLabel,
+              hint: l10n.employeeLastNameHint,
+              prefixIcon: Icons.person_outline_rounded,
+              borderRadius: 12,
+              isRequired: true,
+              requiredErrorMessage: l10n.enterEmployeeLastNameError,
               validator: (v) {
-                if (v == null || v.trim().isEmpty) {
-                  return l10n.enterEmployeeLastNameError;
-                }
-                if (v.trim().length > 50) {
+                if (v != null && v.trim().length > 50) {
                   return l10n.employeeLastNameLengthError;
                 }
                 return null;
               },
             ),
-            const SizedBox(height: 12),
 
-            TextFormField(
+            AppTextField(
               controller: _nationalIdCtrl,
               keyboardType: TextInputType.number,
-              decoration: _dec(
-                l10n,
-                l10n.nationalIdLabel,
-                l10n.nationalIdHint,
-                Icons.badge_outlined,
-              ),
+              label: l10n.nationalIdLabel,
+              hint: l10n.nationalIdHint,
+              prefixIcon: Icons.badge_outlined,
+              borderRadius: 12,
+              normalizeArabicDigits: true,
+              textDirection: TextDirection.ltr,
               validator: (v) {
                 if (v != null && v.trim().length > 20) {
                   return l10n.nationalIdLengthError;
@@ -357,17 +335,16 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
                 return null;
               },
             ),
-            const SizedBox(height: 12),
 
-            TextFormField(
+            AppTextField(
               controller: _mobileCtrl,
               keyboardType: TextInputType.phone,
-              decoration: _dec(
-                l10n,
-                l10n.mobileNumberLabel,
-                l10n.mobileNumberHint,
-                Icons.phone_outlined,
-              ),
+              label: l10n.mobileNumberLabel,
+              hint: l10n.mobileNumberHint,
+              prefixIcon: Icons.phone_outlined,
+              borderRadius: 12,
+              normalizeArabicDigits: true,
+              textDirection: TextDirection.ltr,
               validator: (v) {
                 if (v != null && v.trim().length > 20) {
                   return l10n.mobileNumberLengthError;
@@ -375,16 +352,13 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
                 return null;
               },
             ),
-            const SizedBox(height: 12),
 
-            TextFormField(
+            AppTextField(
               controller: _jobTitleCtrl,
-              decoration: _dec(
-                l10n,
-                l10n.jobTitleLabel,
-                l10n.jobTitleHint,
-                Icons.work_outline_rounded,
-              ),
+              label: l10n.jobTitleLabel,
+              hint: l10n.jobTitleHint,
+              prefixIcon: Icons.work_outline_rounded,
+              borderRadius: 12,
               validator: (v) {
                 if (v != null && v.trim().length > 50) {
                   return l10n.jobTitleLengthError;
@@ -392,24 +366,22 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
                 return null;
               },
             ),
-            const SizedBox(height: 12),
 
-            TextFormField(
+            AppNumberField(
               controller: _wageCtrl,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-              ],
-              decoration: _dec(
-                l10n,
-                l10n.dailyWageLabel,
-                l10n.dailyWageHint,
-                Icons.payments_outlined,
-              ),
-              validator: (v) {
-                final val = double.tryParse(v?.trim() ?? '');
+              label: l10n.dailyWageFormLabel,
+              hint: l10n.dailyWageHint,
+              unit: l10n.unitEgp,
+              prefixIcon: Icons.payments_outlined,
+              borderRadius: 12,
+              allowDecimal: true,
+              maxDecimalPlaces: 2,
+              min: 0,
+              max: 1000000,
+              isRequired: true,
+              requiredErrorMessage: l10n.dailyWageError,
+              invalidErrorMessage: l10n.dailyWageError,
+              validator: (val, _) {
                 if (val == null || val < 0 || val > 1000000) {
                   return l10n.dailyWageError;
                 }
@@ -433,25 +405,23 @@ class _EmployeeEditorSheetState extends State<EmployeeEditorSheet> {
                         depts.any((d) => d.id.toString() == _selectedDeptId))
                     ? _selectedDeptId
                     : null;
-                return DropdownButtonFormField<String?>(
-                  key: ValueKey(safeDeptId),
-                  initialValue: safeDeptId,
-                  decoration: InputDecoration(
-                    labelText: l10n.departmentLabel,
-                    prefixIcon: const Icon(Icons.business_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                return AppDropdownField<String?>(
+                  label: l10n.departmentLabel,
+                  value: safeDeptId,
+                  prefixIconData: Icons.business_outlined,
+                  borderRadius: 12,
                   items: [
                     DropdownMenuItem<String?>(
                       value: null,
-                      child: Text(l10n.noDepartment),
+                      child: Text(
+                        l10n.noDepartment,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     ...depts.map(
                       (d) => DropdownMenuItem<String?>(
                         value: d.id.toString(),
-                        child: Text(d.name),
+                        child: Text(d.name, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ],

@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import 'employees_state.dart';
+
 abstract class EmployeesEvent extends Equatable {
   const EmployeesEvent();
   @override
@@ -25,6 +27,13 @@ class EmployeeDepartmentFilterChanged extends EmployeesEvent {
   const EmployeeDepartmentFilterChanged(this.departmentId);
   @override
   List<Object?> get props => [departmentId];
+}
+
+class EmployeeStatusFilterChanged extends EmployeesEvent {
+  final EmployeeStatusFilter statusFilter;
+  const EmployeeStatusFilterChanged(this.statusFilter);
+  @override
+  List<Object?> get props => [statusFilter];
 }
 
 class EmployeeCreateRequested extends EmployeesEvent {
@@ -108,6 +117,13 @@ class EmployeeDeleteRequested extends EmployeesEvent {
 class EmployeeDeactivateRequested extends EmployeesEvent {
   final String id;
   const EmployeeDeactivateRequested(this.id);
+  @override
+  List<Object?> get props => [id];
+}
+
+class EmployeeReactivateRequested extends EmployeesEvent {
+  final String id;
+  const EmployeeReactivateRequested(this.id);
   @override
   List<Object?> get props => [id];
 }

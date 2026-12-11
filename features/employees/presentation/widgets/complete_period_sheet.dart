@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
-import '../../../../core/widgets/app_editor_sheet.dart';
 import '../../../../core/widgets/app_action_button.dart';
+import '../../../../core/widgets/app_dropdown_field.dart';
+import '../../../../core/widgets/app_editor_sheet.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../finance/domain/entities/finance_account.dart';
 import '../../domain/entities/employee.dart';
@@ -33,6 +34,7 @@ class CompletePeriodSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => BlocProvider.value(
         value: bloc,
@@ -188,31 +190,16 @@ class _CompletePeriodSheetState extends State<CompletePeriodSheet> {
           ),
           const SizedBox(height: 16),
           if (accounts.isNotEmpty) ...[
-            Text(
-              l10n.paymentSource,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: effectiveAccountId,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-              ),
+            AppDropdownField<String>(
+              labelText: l10n.paymentSource,
+              value: effectiveAccountId,
+              prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
               items: accounts.map((account) {
                 return DropdownMenuItem<String>(
                   value: account.id.toString(),
                   child: Text(
                     '${account.name} (${account.balance.toStringAsFixed(2)} EGP)',
+                    overflow: TextOverflow.ellipsis,
                   ),
                 );
               }).toList(),
