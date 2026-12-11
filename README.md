@@ -2,6 +2,8 @@
 
 This repository contains the `employees` feature module extracted from **FarmERP**, a multi-tenant agricultural ERP built with Flutter and Dart (`com.ch1b1.farmerp` on Google Play). It demonstrates Feature-First Clean Architecture, BLoC state management, offline-first Hive CE caching with outbox sync, and responsive mobile/tablet/desktop layouts across 56 Dart files.
 
+* **App Demo:** [Watch on YouTube](https://www.youtube.com/watch?v=fwcBo6fPIsE)
+
 ## Architecture Overview
 
 The module separates domain rules, data sources/repositories, and UI into three layers under `lib/features/employees/`, backed by shared core infrastructure in the main app:
@@ -55,41 +57,46 @@ lib/
 │   ├── utils/                           # Arabic numeral normalization, date/sort/logger/error helpers
 │   └── widgets/                         # Shared buttons, inputs, cards, modals, skeletons
 │
-└── features/                            # 20 feature modules in the full app
-    ├── auth/
-    ├── contracts/
-    ├── crop_types/
-    ├── customer_statements/
-    ├── customers/
-    ├── dashboard/
-    ├── deliveries/
-    ├── departments/
-    ├── employees/                       # Included in this repository
-    │   ├── data/
-    │   │   ├── datasources/             # Local Hive CE + remote Dio data sources
-    │   │   ├── models/                  # DTOs with API & local JSON serialization
-    │   │   └── repositories/            # Offline-first repositories & outbox queuing
-    │   ├── domain/
-    │   │   ├── entities/                # Employee, Department, WorkPeriod, Withdrawal, Bonus, Settlement
-    │   │   ├── repositories/            # Repository interfaces
-    │   │   ├── usecases/                # 17 use case files
-    │   │   └── utils/                   # WorkPeriodCalculator
-    │   └── presentation/
-    │       ├── bloc/                    # EmployeesBloc & EmployeeProfileBloc
-    │       ├── screens/                 # EmployeesScreen & EmployeeProfileScreen
-    │       ├── utils/                   # EmployeeUiHelper
-    │       └── widgets/                 # Sheets, tiles, and mobile/tablet/desktop layouts
-    ├── fertilizer_categories/
-    ├── fertilizer_usage/
-    ├── fields/
-    ├── finance/
-    ├── inventory/
-    ├── planting_batches/
-    ├── purchase_orders/
-    ├── reports/
-    ├── sales_orders/
-    ├── tenants/
-    └── users/
+├── features/                            # 20 feature modules in the full app
+│   ├── auth/
+│   ├── contracts/
+│   ├── crop_types/
+│   ├── customer_statements/
+│   ├── customers/
+│   ├── dashboard/
+│   ├── deliveries/
+│   ├── departments/
+│   ├── employees/                       # Included in this repository
+│   │   ├── data/
+│   │   │   ├── datasources/             # Local Hive CE + remote Dio data sources
+│   │   │   ├── models/                  # DTOs with API & local JSON serialization
+│   │   │   └── repositories/            # Offline-first repositories & outbox queuing
+│   │   ├── domain/
+│   │   │   ├── entities/                # Employee, Department, WorkPeriod, Withdrawal, Bonus, Settlement
+│   │   │   ├── repositories/            # Repository interfaces
+│   │   │   ├── usecases/                # 17 use case files
+│   │   │   └── utils/                   # WorkPeriodCalculator
+│   │   └── presentation/
+│   │       ├── bloc/                    # EmployeesBloc & EmployeeProfileBloc
+│   │       ├── screens/                 # EmployeesScreen & EmployeeProfileScreen
+│   │       ├── utils/                   # EmployeeUiHelper
+│   │       └── widgets/                 # Sheets, tiles, and mobile/tablet/desktop layouts
+│   ├── fertilizer_categories/
+│   ├── fertilizer_usage/
+│   ├── fields/
+│   ├── finance/
+│   ├── inventory/
+│   ├── planting_batches/
+│   ├── purchase_orders/
+│   ├── reports/
+│   ├── sales_orders/
+│   ├── tenants/
+│   └── users/
+├── l10n/                                # English & Arabic ARB localization (930 keys)
+│   ├── app_en.arb
+│   ├── app_ar.arb
+│   └── app_localizations.dart
+└── main.dart                            # Bootstrap, error handlers, Hive CE & sync init
 ```
 
 ## Module Highlights
